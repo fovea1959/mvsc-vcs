@@ -1,0 +1,6 @@
+      COMMON ISET
+      ISET=25
+      CALL SNPPIC
+      CALL SNPPIC
+      STOP
+      END

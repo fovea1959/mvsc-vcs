@@ -15,6 +15,7 @@ wegscd:wegscd.plismf.src
 wegscd:wegscd.proclib
 wegscd:wegscd.src
 wegscd:wegscd.smfarc
+wegscd:wegscd.snoopy
 wegscd:wegscd.workload
 wegscd:wegscd.wsmf.src
 sysdpk:sysd.asm
