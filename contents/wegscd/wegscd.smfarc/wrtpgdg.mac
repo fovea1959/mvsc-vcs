@@ -16,7 +16,9 @@
 //*            VOL=SER=SMFARC,
 //*            DCB=(RECFM=VBS,LRECL=19065,BLKSIZE=19069)
 //*------------------------------------------------------------------*
-//TOTAPE1 EXEC PGM=SYSREPRO
+//IMDONE  EXEC PGM=SETRC,PARM=8      REMAINING STEPS GO NOEXEC
+//*------------------------------------------------------------------*
+//TOTAPE1 EXEC PGM=SYSREPRO,COND=(0,EQ)
 //SYSIN     DD DUMMY
 //SYSPRINT  DD SYSOUT=*
 //SYSUT1    DD DSN=SMFARC.ALL,DISP=(OLD,KEEP)
