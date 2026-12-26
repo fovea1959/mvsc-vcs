@@ -1,3 +1,4 @@
+//PLICLG   PROC VERSION=V261214
 //*  PLICLG -- compile, assemble, link and go, all on MVS 3.8j.
 //*
 //*  PLI370 compiles PL/I to S/370 assembler; IFOX00 and IEWL are the
@@ -37,7 +38,6 @@
 //*  ends with RC 8 anyway, which is a compiler bug worth reporting,
 //*  add //ASM.SYSPRINT DD SYSOUT=* to see IFOX00's messages.
 //*
-//PLICLG   PROC VERSION=V261208
 //PLI      EXEC PGM=PLI370,REGION=8192K
 //STEPLIB  DD DSN=SYSD.PLI370.&VERSION..LOAD,DISP=SHR
 //SYSPRINT DD SYSOUT=*

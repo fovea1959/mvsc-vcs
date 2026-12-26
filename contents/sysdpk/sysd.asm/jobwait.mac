@@ -1,0 +1,224 @@
+         TITLE 'JOBWAIT - WAIT FOR A JOB TO START OR END'
+         PRINT NOGEN
+***********************************************************************
+* WAIT UNTIL A JOB, STC OR TSU IS ACTIVE, OR IS NO LONGER ACTIVE.
+*
+*   PARM=NAME     WAIT UNTIL NAME IS ACTIVE
+*   PARM='-NAME'  WAIT UNTIL NAME IS NOT ACTIVE
+*
+* THE SYSTEM IS CHECKED EVERY SECOND (SEE INTERVAL).
+* OPERATOR 'P JOBNAME' (THIS JOB'S NAME) ENDS THE WAIT AT ONCE.
+*
+* RETURN CODES:  0 - THE REQUESTED CONDITION WAS MET
+*                8 - STOPPED BY THE OPERATOR
+* ABENDS:    U0001 - NO JOB NAME IN PARM
+*            U0002 - JOB NAME LONGER THAN 8 CHARACTERS
+*
+* BASED ON JOBCHECK, AUTHOR: MARK ZELDEN
+***********************************************************************
+R00      EQU   0
+R01      EQU   1                  INPUT PARM POINTER
+R02      EQU   2                  WORK - PARM LENGTH
+R03      EQU   3                  WORK - PARM ADDR / ASVT COUNT
+R04      EQU   4                  CURRENT ASVT ENTRY
+R05      EQU   5                  WORK
+R06      EQU   6                  COMMUNICATION AREA
+R07      EQU   7                  ADDRESS OF CIB POINTER
+R08      EQU   8                  CURRENT CIB
+R09      EQU   9                  ADDRESS OF STOP/MODIFY ECB
+R10      EQU   10                 ASCB
+R11      EQU   11                 CVT / ASVT
+R12      EQU   12                 BASE REGISTER
+R13      EQU   13                 SAVE AREA
+R14      EQU   14                 RETURN ADDRESS
+R15      EQU   15                 ENTRY POINT / RETURN CODE
+*
+JOBWAIT  CSECT
+         B     START-JOBWAIT(R15)
+         DC    AL1(START-*)
+         DC    C'JOBWAIT &SYSDATE &SYSTIME '
+START    SAVE  (14,12)
+         LR    R12,R15
+         USING JOBWAIT,R12
+         LR    R02,R13
+         LA    R13,SAVEAREA
+         ST    R13,8(,R02)
+         ST    R02,4(,R13)
+***********************************************************************
+* PROCESS THE PARM
+***********************************************************************
+         L     R03,0(,R01)        POINT TO PARM
+         LH    R02,0(,R03)        PARM LENGTH
+         LA    R03,2(,R03)        PARM TEXT
+         LTR   R02,R02
+         BZ    NOPARM
+         CLI   0(R03),C'-'        WAIT FOR JOB TO END?
+         BNE   CHKLEN
+         MVI   WANTGONE,1         YES, REMEMBER THAT
+         LA    R03,1(,R03)        SKIP THE '-'
+         BCTR  R02,0
+         LTR   R02,R02
+         BZ    NOPARM
+CHKLEN   CH    R02,=H'8'
+         BH    BADPARM
+         BCTR  R02,0
+         EX    R02,MVJOBNM        MOVE JOB NAME, BLANK PADDED
+***********************************************************************
+* SET UP FOR OPERATOR COMMANDS
+***********************************************************************
+         EXTRACT COMMPTR,FIELDS=COMM
+         L     R06,COMMPTR
+         USING COMAREA,R06
+         L     R09,COMECBPT       STOP/MODIFY ECB
+         ST    R09,ECBLIST
+         LA    R07,COMCIBPT       ADDRESS OF CIB POINTER
+         DROP  R06
+         BAL   R14,CHKCMD         FREE START CIB, CHECK FOR STOP
+         LTR   R15,R15
+         BNZ   STOPPED
+         QEDIT ORIGIN=(R07),CIBCTR=1
+***********************************************************************
+* MAIN LOOP
+***********************************************************************
+MAINLOOP BAL   R14,CHKCMD         OPERATOR WANT US TO STOP?
+         LTR   R15,R15
+         BNZ   STOPPED
+         BAL   R14,FINDJOB        0=NOT FOUND, 4=JOB, 8=STC/TSU
+         CLI   WANTGONE,1
+         BE    WAITEND
+         LTR   R15,R15            WAITING FOR IT TO START
+         BNZ   ISACTIVE
+         B     SLEEP
+WAITEND  LTR   R15,R15            WAITING FOR IT TO END
+         BZ    ISGONE
+SLEEP    CLI   TOLD,1             SAID THAT WE ARE WAITING?
+         BE    SETTIMER
+         MVI   TOLD,1
+         CLI   WANTGONE,1
+         BE    TELLEND
+         MVC   STRTWTO+30(8),JOBNAME
+STRTWTO  WTO   'JOBWAIT - WAITING FOR XXXXXXXX TO START',              X
+               ROUTCDE=11
+         B     SETTIMER
+TELLEND  MVC   ENDWTO+30(8),JOBNAME
+ENDWTO   WTO   'JOBWAIT - WAITING FOR XXXXXXXX TO END',                X
+               ROUTCDE=11
+SETTIMER XC    TIMECB,TIMECB
+         STIMER REAL,TIMEXIT,BINTVL=INTERVAL
+         WAIT  1,ECBLIST=ECBLIST  TIMER OR OPERATOR
+         TTIMER CANCEL            IN CASE THE OPERATOR WOKE US
+         B     MAINLOOP
+***********************************************************************
+* CONDITION MET - RC=0
+***********************************************************************
+ISACTIVE CH    R15,=H'8'
+         BNE   ACTMSG
+         MVC   FNDWTO+18(3),=C'STC'
+ACTMSG   MVC   FNDWTO+22(8),JOBNAME
+FNDWTO   WTO   'JOBWAIT - JOB XXXXXXXX IS ACTIVE',ROUTCDE=11
+         B     GOOD
+ISGONE   MVC   GONEWTO+18(8),JOBNAME
+GONEWTO  WTO   'JOBWAIT - XXXXXXXX IS NOT ACTIVE',ROUTCDE=11
+GOOD     SR    R02,R02            RC=0
+         B     CLEANUP
+***********************************************************************
+* OPERATOR STOP - RC=8
+***********************************************************************
+STOPPED  MVC   STOPWTO+43(8),JOBNAME
+STOPWTO  WTO   'JOBWAIT - STOPPED BY OPERATOR, JOB XXXXXXXX',          X
+               ROUTCDE=11
+         LA    R02,8              RC=8
+CLEANUP  QEDIT ORIGIN=(R07),CIBCTR=0
+         L     R13,4(,R13)
+         LR    R15,R02
+         RETURN (14,12),RC=(15)
+***********************************************************************
+* PARM ERRORS
+***********************************************************************
+NOPARM   WTO   'JOBWAIT - NO JOB NAME IN PARM',ROUTCDE=11
+         ABEND 01
+BADPARM  WTO   'JOBWAIT - JOB NAME IS LONGER THAN 8 CHARACTERS',       X
+               ROUTCDE=11
+         ABEND 02
+***********************************************************************
+* CHKCMD - FREE ALL QUEUED CIBS.  R15=4 IF ONE WAS A STOP, ELSE 0.
+* THE ECB IS IN KEY 0 STORAGE, SO DO NOT STORE INTO IT.  QEDIT
+* CLEARS IT WHEN THE LAST CIB IS FREED.
+***********************************************************************
+CHKCMD   ST    R14,CMDSAVE
+         SR    R05,R05
+CMDLOOP  ICM   R08,15,0(R07)      ANY CIB?
+         BZ    CMDDONE
+         USING CIBMAP,R08
+         CLI   CIBVERB,CIBSTOP
+         BNE   CMDFREE            IGNORE START AND MODIFY
+         LA    R05,4
+         DROP  R08
+CMDFREE  QEDIT ORIGIN=(R07),BLOCK=(R08)
+         B     CMDLOOP
+CMDDONE  LR    R15,R05
+         L     R14,CMDSAVE
+         BR    R14
+***********************************************************************
+* FINDJOB - SEARCH THE ASVT.  R15=0 NOT FOUND, 4=JOB, 8=STC/TSU
+***********************************************************************
+FINDJOB  L     R11,CVTPTR
+         USING CVT,R11
+         L     R11,CVTASVT
+         DROP  R11
+         USING ASVT,R11
+         LA    R04,ASVTENTY       FIRST ENTRY
+         L     R03,ASVTMAXU       NUMBER OF ENTRIES
+FJLOOP   TM    0(R04),ASVTAVAL    AVAILABLE ENTRY?
+         BO    FJNEXT             YES, SKIP IT
+         L     R10,0(,R04)
+         USING ASCB,R10
+         ICM   R05,15,ASCBJBNI    BATCH JOB NAME?
+         BZ    FJSTC              NO
+         CLC   JOBNAME,0(R05)
+         BE    FJJOB
+         B     FJNEXT
+FJSTC    ICM   R05,15,ASCBJBNS    START/MOUNT/LOGON NAME?
+         BZ    FJNEXT
+         CLC   JOBNAME,0(R05)
+         BE    FJSTCF
+FJNEXT   LA    R04,4(,R04)
+         BCT   R03,FJLOOP
+         SR    R15,R15
+         BR    R14
+FJJOB    LA    R15,4
+         BR    R14
+FJSTCF   LA    R15,8
+         BR    R14
+         DROP  R10,R11
+***********************************************************************
+* STIMER EXIT - POST THE TIMER ECB
+***********************************************************************
+TIMEXIT  SAVE  (14,12)
+         L     R12,EXITBASE-TIMEXIT(,R15)
+         POST  TIMECB
+         RETURN (14,12)
+EXITBASE DC    A(JOBWAIT)
+***********************************************************************
+* DATA
+***********************************************************************
+MVJOBNM  MVC   JOBNAME(0),0(R03)  EXECUTED
+INTERVAL DC    F'100'             POLL TIME IN 0.01 SECOND UNITS
+TIMECB   DC    F'0'
+ECBLIST  DC    A(0)               STOP/MODIFY ECB
+         DC    X'80',AL3(TIMECB)  TIMER ECB, END OF LIST
+COMMPTR  DC    A(0)
+CMDSAVE  DC    A(0)
+JOBNAME  DC    CL8' '
+WANTGONE DC    X'00'              1 = WAIT FOR JOB TO END
+TOLD     DC    X'00'              1 = WAITING MESSAGE ISSUED
+SAVEAREA DC    18F'0'
+         LTORG
+COMAREA  DSECT
+         IEZCOM
+CIBMAP   DSECT
+         IEZCIB
+         CVT   DSECT=YES
+         IHAASVT
+         IHAASCB
+         END   JOBWAIT

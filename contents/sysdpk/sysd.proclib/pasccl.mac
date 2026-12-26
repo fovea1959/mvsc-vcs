@@ -1,3 +1,4 @@
+//PASCLG   PROC VERSION=V261215
 //*  PASCCL -- compile, assemble, and link, all on MVS 3.8j.
 //*
 //*  PASC370 compiles ISO 7185 Pascal to S/370 assembler; IFOX00 and
@@ -25,7 +26,6 @@
 //*
 //*  REGION=8192K for the compiler: its tables take 3.6M of stack.
 //*
-//PASCLG   PROC VERSION=V261201
 //PASC     EXEC PGM=PASC370,REGION=8192K
 //STEPLIB  DD DSN=SYSD.PASC370.&VERSION..LOAD,DISP=SHR
 //SYSPRINT DD SYSOUT=*

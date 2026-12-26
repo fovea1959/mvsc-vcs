@@ -1,0 +1,25 @@
+//WEGSCDWT JOB (001),'DO WTO',CLASS=A,MSGCLASS=X,MSGLEVEL=(1,1)
+//      EXEC ASMFCLG
+//ASM.SYSIN DD *
+WTOTEST  CSECT
+         USING *,15
+         STM   14,12,12(13)
+         LR    12,15
+         DROP  15
+         USING WTOTEST,12
+         LA    11,SAVEAREA
+         ST    13,4(,11)
+         ST    11,8(,13)
+         LR    13,11
+*
+         WTO   'WTOTST1I HELLO FROM MVS 3.8J',ROUTCDE=(11),DESC=6
+         WTO   ('A',D),('B',DE),ROUTCDE=(11),DESC=6
+*
+         L     13,4(,13)
+         LM    14,12,12(13)
+         SR    15,15
+         BR    14
+*
+SAVEAREA DS    18F
+         END   WTOTEST
+/*

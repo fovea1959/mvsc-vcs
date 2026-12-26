@@ -1,3 +1,4 @@
+//PLICC    PROC VERSION=V261214
 //*  PLICC -- compile and assemble only: an external procedure compiled
 //*  apart, into an object library, for PLICLG to link with a program.
 //*
@@ -14,7 +15,6 @@
 //*  # and seven characters of a hash of it, the same in every
 //*  compilation, so the two sides agree without either naming it.
 //*
-//PLICC    PROC VERSION=V261208
 //PLI      EXEC PGM=PLI370,REGION=8192K
 //STEPLIB  DD DSN=SYSD.PLI370.&VERSION..LOAD,DISP=SHR
 //SYSPRINT DD SYSOUT=*

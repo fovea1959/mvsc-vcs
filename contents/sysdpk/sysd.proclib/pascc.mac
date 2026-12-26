@@ -1,3 +1,4 @@
+//PASCC    PROC VERSION=V261215
 //*  PASCC -- compile and assemble: a segment, or a program to link
 //*  later, into an object deck.
 //*
@@ -13,7 +14,6 @@
 //*  source added to the library ULIB names so that programs using it
 //*  find it ({$MODE TURBO}{$UNITLIB}, as PASCLG's notes say).
 //*
-//PASCC    PROC VERSION=V261201
 //PASC     EXEC PGM=PASC370,REGION=8192K
 //STEPLIB  DD DSN=SYSD.PASC370.&VERSION..LOAD,DISP=SHR
 //SYSPRINT DD SYSOUT=*

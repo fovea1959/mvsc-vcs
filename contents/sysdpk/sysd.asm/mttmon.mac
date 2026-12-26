@@ -1,0 +1,303 @@
+MTTMON   CSECT
+         STM   14,12,12(13)
+         LR    12,15
+         USING MTTMON,12
+         LA    1,SAVE
+         ST    13,SAVE+4
+         ST    1,8(,13)
+         LR    13,1
+         OPEN  (SYSPRINT,(OUTPUT))
+         TM    SYSPRINT+48,X'10'       did OPEN work?
+         BZ    BADOPEN
+         TESTAUTH FCTN=1
+         LTR   15,15
+         BNZ   NOTAUTH
+*        Accept operator STOP (and MODIFY) commands
+         EXTRACT COMMADR,FIELDS=COMM
+         L     6,COMMADR
+         USING COMDS,6
+         BAL   14,CMDS                 free a START CIB, if any
+         QEDIT ORIGIN=CCIBPT,CIBCTR=1
+*---------------------------------------------------------------------*
+* One cycle: snapshot, print what is new, sleep.                      *
+*---------------------------------------------------------------------*
+CYCLE    DS    0H
+*        CVT -> CVTMSER (master sched data) -> BAMTTBL
+         L     2,16
+         L     2,X'94'(,2)             CVTMSER
+         L     11,X'8C'(,2)            BAMTTBL
+         LTR   11,11
+         BZ    NOTABLE
+*        Fetch the header. Key 0 because the table is protected
+         MODESET KEY=ZERO
+         MVC   HDR(128),0(11)
+         MODESET KEY=NZERO
+         CLC   HDR(4),=C'MTT '
+         BNE   BADTABLE
+         CLI   HDR+16,231              moved to CSA by ZP60017?
+         BNE   BADTABLE
+         SR    9,9
+         ICM   9,7,HDR+17              table length
+*        Get room for a copy plus an array of entry addresses
+         LR    0,9
+         AR    0,0
+         ST    0,GMLEN
+         GETMAIN R,LV=(0)
+         LR    10,1                    10 -> copy
+         MODESET KEY=ZERO
+         LR    2,10
+         LR    3,9
+         LR    4,11
+         LR    5,9
+         MVCL  2,4                     snapshot the whole table
+         MODESET KEY=NZERO
+*        Relocate the pointers, taken from the copy
+         LR    3,10
+         SR    3,11                    3 = relocation factor
+         LA    2,128(,10)              2 = first possible entry
+         LR    7,10
+         AR    7,9                     7 -> address array
+         SR    5,5                     5 = entry count
+         MVI   FOUND,0
+         L     8,4(,10)                current (newest) entry
+         AR    8,3
+         L     4,12(,10)               end of table
+         AR    4,3
+         CR    4,7                     end beyond the copy?
+         BH    BADFREE
+         BAL   14,WALK                 current pass, newest first
+         CLI   FOUND,1                 reached last line printed?
+         BE    PRINT
+         ICM   8,15,32(10)             last entry before wrap
+         BZ    PRINT                   never wrapped
+         AR    8,3
+         L     4,4(,10)                stop at overwritten area
+         AR    4,3
+         BAL   14,WALK                 what survives of prior pass
+*        Print the array backwards: oldest first
+PRINT    LTR   5,5
+         BZ    FREE                    nothing new
+         TIME  DEC                     0=HHMMSSth 1=00YYDDDF
+         ST    0,PTIME
+         ST    1,PDATE
+*        Julian date (0CYYDDDF) to year, month, day
+         ZAP   DWORK,PDATE
+         CVB   1,DWORK                 CYYDDD
+         SR    0,0
+         D     0,=F'1000'              0=DDD 1=CYY
+         CH    1,=H'70'                no century digit, 20xx?
+         BNL   CENTOK
+         AH    1,=H'100'
+CENTOK   AH    1,=H'1900'
+         LR    9,1                     9 = year
+         LR    4,0                     4 = day of year
+         MVC   FEB,=H'28'
+         LR    15,9
+         N     15,=F'3'                leap year? (1970-2099)
+         BNZ   NOLEAP
+         MVC   FEB,=H'29'
+NOLEAP   LA    2,1                     2 = month
+         LA    15,MTAB
+MONTH    CH    4,0(,15)
+         BNH   MDONE
+         SH    4,0(,15)
+         LA    15,2(,15)
+         LA    2,1(,2)
+         B     MONTH
+MDONE    CVD   9,DWORK
+         UNPK  STAMP(4),DWORK
+         OI    STAMP+3,X'F0'
+         CVD   2,DWORK
+         UNPK  STAMP+5(2),DWORK
+         OI    STAMP+6,X'F0'
+         CVD   4,DWORK
+         UNPK  STAMP+8(2),DWORK
+         OI    STAMP+9,X'F0'
+         UNPK  ZTIME(7),PTIME(4)       HHMMSSt
+         MVC   STAMP+11(2),ZTIME
+         MVC   STAMP+14(2),ZTIME+2
+         MVC   STAMP+17(2),ZTIME+4
+         CLI   HAVELAST,1              first cycle?
+         BNE   PLOOP
+         CLI   FOUND,1                 last line still there?
+         BE    PLOOP
+         PUT   SYSPRINT,GAPMSG
+PLOOP    S     7,=F'4'
+         L     8,0(,7)
+         SR    9,9
+         ICM   9,3,8(8)                9 = data left to print
+         LA    4,10(,8)                4 -> data
+         MVC   LINE,BLANKS
+         MVC   LINE+1(19),STAMP
+PSEG     LTR   15,9
+         BZ    PUTIT
+         CH    15,=H'112'
+         BNH   LENOK
+         LA    15,112
+LENOK    LR    2,15                    2 = length of this piece
+         BCTR  15,0
+         EX    15,MOVE
+         EX    15,XLATE
+PUTIT    PUT   SYSPRINT,LINE
+         LTR   9,9
+         BZ    NEXT
+         AR    4,2
+         SR    9,2
+         BNP   NEXT
+         MVC   LINE,BLANKS             continuation line
+         B     PSEG
+NEXT     BCT   5,PLOOP
+*        Remember the newest entry (8) for the next cycle
+         SR    15,15
+         ICM   15,3,8(8)
+         LA    15,10(,15)              header + data
+         CH    15,=H'256'
+         BNH   SAVELEN
+         LA    15,256
+SAVELEN  BCTR  15,0
+         ST    15,LASTCLL
+         EX    15,SAVEENT
+         LR    15,8
+         SR    15,3                    address in the real table
+         ST    15,LASTADR
+         MVI   HAVELAST,1
+*
+FREE     L     0,GMLEN
+         FREEMAIN R,LV=(0),A=(10)
+*        Sleep, then look for a STOP command
+         STIMER WAIT,BINTVL=INTVL
+         BAL   14,CMDS
+         CLI   STOPSW,1
+         BNE   CYCLE
+         B     CLOSE
+BADFREE  L     0,GMLEN
+         FREEMAIN R,LV=(0),A=(10)
+BADTABLE WTO   'MTTMON: TABLE NOT AS EXPECTED (ZP60017 ACTIVE?)'
+         MVI   RC+3,16
+         B     CLOSE
+NOTABLE  WTO   'MTTMON: NO MASTER TRACE TABLE (TRACE MT OFF?)'
+         MVI   RC+3,12
+         B     CLOSE
+NOTAUTH  WTO   'MTTMON: NOT APF AUTHORIZED'
+         MVI   RC+3,8
+CLOSE    CLOSE (SYSPRINT)
+         B     RETURN
+BADOPEN  MVI   RC+3,16
+RETURN   L     13,SAVE+4
+         L     15,RC
+         L     14,12(,13)
+         LM    0,12,20(13)
+         BR    14
+*---------------------------------------------------------------------*
+* WALK - store entry addresses from 8 up to limit 4.                  *
+* Entry: flags(2) tag(2) immediate(4) length(2) data(length)          *
+*---------------------------------------------------------------------*
+WALK     CR    8,2
+         BLR   14
+         LA    1,10(,8)                end of entry header
+         CR    1,4
+         BHR   14
+         SR    15,15
+         ICM   15,3,8(8)
+         AR    1,15                    end of entry
+         CR    1,4
+         BHR   14
+         CLI   HAVELAST,1
+         BNE   KEEP
+         LR    15,8
+         SR    15,3
+         C     15,LASTADR              same place as last printed?
+         BNE   KEEP
+         L     15,LASTCLL
+         EX    15,CMPENT               and same contents?
+         BNE   KEEP
+         MVI   FOUND,1
+         BR    14
+KEEP     DS    0H
+         ST    8,0(,7)
+         LA    7,4(,7)
+         LA    5,1(,5)
+         LR    8,1
+         B     WALK
+*
+*---------------------------------------------------------------------*
+* CMDS - process and free any queued operator commands.               *
+*---------------------------------------------------------------------*
+CMDS     ST    14,CMDRET
+CMDLOOP  ICM   2,15,CCIBPT
+         BZ    CMDEND
+         USING CIBDS,2
+         CLI   CIBVERB,X'40'           STOP?
+         BNE   CMDFREE
+         MVI   STOPSW,1
+         DROP  2
+CMDFREE  QEDIT ORIGIN=CCIBPT,BLOCK=(2)
+         B     CMDLOOP
+CMDEND   L     14,CMDRET
+         BR    14
+*
+MOVE     MVC   LINE+21(0),0(4)
+XLATE    TR    LINE+21(0),TRTAB
+SAVEENT  MVC   LASTENT(0),0(8)
+CMPENT   CLC   LASTENT(0),0(8)
+SAVE     DC    18F'0'
+RC       DC    F'0'
+GMLEN    DC    F'0'
+COMMADR  DC    A(0)
+CMDRET   DC    A(0)
+LASTADR  DC    A(0)
+LASTCLL  DC    F'0'
+INTVL    DC    F'200'                  poll: hundredths of a second
+PTIME    DC    F'0'
+PDATE    DC    F'0'
+ZTIME    DC    CL7' '
+DWORK    DC    D'0'
+MTAB     DC    H'31'
+FEB      DC    H'28'
+         DC    H'31,30,31,30,31,31,30,31,30,31'
+STAMP    DC    CL19'    .  .     :  :  '
+FOUND    DC    X'00'
+HAVELAST DC    X'00'
+STOPSW   DC    X'00'
+LASTENT  DC    XL256'00'
+GAPMSG   DC    CL133' *** LINES MAY HAVE BEEN LOST ***'
+HDR      DC    XL128'00'
+BLANKS   DC    CL133' '
+LINE     DC    CL133' '
+SYSPRINT DCB   DDNAME=SYSPRINT,DSORG=PS,MACRF=PM,                      X
+               RECFM=FBA,LRECL=133,BLKSIZE=133
+*        Translate unprintable bytes to periods
+TRTAB    DC    256C'.'
+         ORG   TRTAB+X'40'
+         DC    X'40'
+         ORG   TRTAB+X'4A'
+         DC    X'4A4B4C4D4E4F50'
+         ORG   TRTAB+X'5A'
+         DC    X'5A5B5C5D5E5F6061'
+         ORG   TRTAB+X'6B'
+         DC    X'6B6C6D6E6F'
+         ORG   TRTAB+X'7A'
+         DC    X'7A7B7C7D7E7F'
+         ORG   TRTAB+X'81'
+         DC    X'818283848586878889'
+         ORG   TRTAB+X'91'
+         DC    X'919293949596979899'
+         ORG   TRTAB+X'A2'
+         DC    X'A2A3A4A5A6A7A8A9'
+         ORG   TRTAB+X'C1'
+         DC    X'C1C2C3C4C5C6C7C8C9'
+         ORG   TRTAB+X'D1'
+         DC    X'D1D2D3D4D5D6D7D8D9'
+         ORG   TRTAB+X'E2'
+         DC    X'E2E3E4E5E6E7E8E9'
+         ORG   TRTAB+X'F0'
+         DC    X'F0F1F2F3F4F5F6F7F8F9'
+         ORG   ,
+         LTORG
+COMDS    DSECT ,                       communications area
+CECBPT   DS    A
+CCIBPT   DS    A
+CIBDS    DSECT ,                       command input buffer
+CIBNEXT  DS    A
+CIBVERB  DS    X
+         END   MTTMON

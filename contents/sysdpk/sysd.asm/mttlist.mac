@@ -1,0 +1,167 @@
+*---------------------------------------------------------------------*
+* MTTLIST - list the master trace table, oldest entry first.          *
+* Needs ZP60017 (table in CSA subpool 231) and APF authorization.     *
+* RC: 0=ok  8=not authorized  12=no table  16=unexpected table        *
+*---------------------------------------------------------------------*
+MTTLIST  CSECT
+         STM   14,12,12(13)
+         LR    12,15
+         USING MTTLIST,12
+         LA    1,SAVE
+         ST    13,SAVE+4
+         ST    1,8(,13)
+         LR    13,1
+         OPEN  (SYSPRINT,(OUTPUT))
+         TM    SYSPRINT+48,X'10'       did OPEN work?
+         BZ    BADOPEN
+         TESTAUTH FCTN=1
+         LTR   15,15
+         BNZ   NOTAUTH
+*        CVT -> CVTMSER (master sched data) -> BAMTTBL
+         L     2,16
+         L     2,X'94'(,2)             CVTMSER
+         L     11,X'8C'(,2)            BAMTTBL
+         LTR   11,11
+         BZ    NOTABLE
+*        Fetch the header. Key 0 because the table is protected
+         MODESET KEY=ZERO
+         MVC   HDR(128),0(11)
+         MODESET KEY=NZERO
+         CLC   HDR(4),=C'MTT '
+         BNE   BADTABLE
+         CLI   HDR+16,231              moved to CSA by ZP60017?
+         BNE   BADTABLE
+         SR    9,9
+         ICM   9,7,HDR+17              table length
+*        Get room for a copy plus an array of entry addresses
+         LR    0,9
+         AR    0,0
+         ST    0,GMLEN
+         GETMAIN R,LV=(0)
+         LR    10,1                    10 -> copy
+         MODESET KEY=ZERO
+         LR    2,10
+         LR    3,9
+         LR    4,11
+         LR    5,9
+         MVCL  2,4                     snapshot the whole table
+         MODESET KEY=NZERO
+*        Relocate the pointers, taken from the copy
+         LR    3,10
+         SR    3,11                    3 = relocation factor
+         LA    2,128(,10)              2 = first possible entry
+         LR    7,10
+         AR    7,9                     7 -> address array
+         SR    5,5                     5 = entry count
+         L     8,4(,10)                current (newest) entry
+         AR    8,3
+         L     4,12(,10)               end of table
+         AR    4,3
+         CR    4,7                     end beyond the copy?
+         BH    BADFREE
+         BAL   14,WALK                 current pass, newest first
+         ICM   8,15,32(10)             last entry before wrap
+         BZ    PRINT                   never wrapped
+         AR    8,3
+         L     4,4(,10)                stop at overwritten area
+         AR    4,3
+         BAL   14,WALK                 what survives of prior pass
+*        Print the array backwards: oldest first
+PRINT    LTR   5,5
+         BZ    FREE
+PLOOP    S     7,=F'4'
+         L     8,0(,7)
+         MVC   LINE,BLANKS
+         SR    15,15
+         ICM   15,3,8(8)               data length
+         LTR   15,15
+         BZ    PUTIT
+         CH    15,=H'132'
+         BNH   LENOK
+         LA    15,132                  truncate long entries
+LENOK    BCTR  15,0
+         EX    15,MOVE
+         EX    15,XLATE
+PUTIT    PUT   SYSPRINT,LINE
+         BCT   5,PLOOP
+*
+FREE     L     0,GMLEN
+         FREEMAIN R,LV=(0),A=(10)
+         B     CLOSE
+BADFREE  L     0,GMLEN
+         FREEMAIN R,LV=(0),A=(10)
+BADTABLE WTO   'MTTLIST: TABLE NOT AS EXPECTED (ZP60017 ACTIVE?)'
+         MVI   RC+3,16
+         B     CLOSE
+NOTABLE  WTO   'MTTLIST: NO MASTER TRACE TABLE (TRACE MT OFF?)'
+         MVI   RC+3,12
+         B     CLOSE
+NOTAUTH  WTO   'MTTLIST: NOT APF AUTHORIZED'
+         MVI   RC+3,8
+CLOSE    CLOSE (SYSPRINT)
+         B     RETURN
+BADOPEN  MVI   RC+3,16
+RETURN   L     13,SAVE+4
+         L     15,RC
+         L     14,12(,13)
+         LM    0,12,20(13)
+         BR    14
+*---------------------------------------------------------------------*
+* WALK - store entry addresses from 8 up to limit 4.                  *
+* Entry: flags(2) tag(2) immediate(4) length(2) data(length)          *
+*---------------------------------------------------------------------*
+WALK     CR    8,2
+         BLR   14
+         LA    1,10(,8)                end of entry header
+         CR    1,4
+         BHR   14
+         SR    15,15
+         ICM   15,3,8(8)
+         AR    1,15                    end of entry
+         CR    1,4
+         BHR   14
+         ST    8,0(,7)
+         LA    7,4(,7)
+         LA    5,1(,5)
+         LR    8,1
+         B     WALK
+*
+MOVE     MVC   LINE+1(0),10(8)
+XLATE    TR    LINE+1(0),TRTAB
+SAVE     DC    18F'0'
+RC       DC    F'0'
+GMLEN    DC    F'0'
+HDR      DC    XL128'00'
+BLANKS   DC    CL133' '
+LINE     DC    CL133' '
+SYSPRINT DCB   DDNAME=SYSPRINT,DSORG=PS,MACRF=PM,                      X
+               RECFM=FBA,LRECL=133,BLKSIZE=1330
+*        Translate unprintable bytes to periods
+TRTAB    DC    256C'.'
+         ORG   TRTAB+X'40'
+         DC    X'40'
+         ORG   TRTAB+X'4A'
+         DC    X'4A4B4C4D4E4F50'
+         ORG   TRTAB+X'5A'
+         DC    X'5A5B5C5D5E5F6061'
+         ORG   TRTAB+X'6B'
+         DC    X'6B6C6D6E6F'
+         ORG   TRTAB+X'7A'
+         DC    X'7A7B7C7D7E7F'
+         ORG   TRTAB+X'81'
+         DC    X'818283848586878889'
+         ORG   TRTAB+X'91'
+         DC    X'919293949596979899'
+         ORG   TRTAB+X'A2'
+         DC    X'A2A3A4A5A6A7A8A9'
+         ORG   TRTAB+X'C1'
+         DC    X'C1C2C3C4C5C6C7C8C9'
+         ORG   TRTAB+X'D1'
+         DC    X'D1D2D3D4D5D6D7D8D9'
+         ORG   TRTAB+X'E2'
+         DC    X'E2E3E4E5E6E7E8E9'
+         ORG   TRTAB+X'F0'
+         DC    X'F0F1F2F3F4F5F6F7F8F9'
+         ORG   ,
+         LTORG
+         END   MTTLIST
